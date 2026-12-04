@@ -1,5 +1,5 @@
 """Access-controlled donor machine, fitting guide and parts transfer commands."""
-from domain import compatibility, donor_bench, kit_ranking, part_store, repair_transfer
+from domain import compatibility, donor_bench, duplicate_merge, kit_ranking, part_store, repair_transfer
 
 ALL = {"admin", "operator", "viewer"}
 STAFF = {"admin", "operator"}
@@ -30,7 +30,10 @@ OPERATIONS = {
     "reservation-note": (repair_transfer.inspect, ALL),
     "return-kit": (repair_transfer.cancel, ADMIN),
     "handoff-kit": (repair_transfer.receive, OP),
+    "suspect-duplicates": (duplicate_merge.suspects, ALL),
+    "merge-machines": (duplicate_merge.merge, OP),
+    "merge-note": (duplicate_merge.note, ALL),
 }
 
 NO_REPLAY = {"machine-history", "bench-work", "inspect-guide", "stock-report", "bin-trace",
-             "recommendation-note", "reservation-note"}
+             "recommendation-note", "reservation-note", "suspect-duplicates", "merge-note"}

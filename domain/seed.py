@@ -1,6 +1,6 @@
 """Seed a repair workshop with fit guides, part lots and real workbench examples."""
 from runtime.errors import BusinessError
-from domain import compatibility, donor_bench, kit_ranking, part_store, repair_transfer
+from domain import compatibility, donor_bench, duplicate_merge, kit_ranking, part_store, repair_transfer
 
 GUIDE = "GUIDE-01"
 STATION = "BANK-BENCH"
@@ -107,5 +107,16 @@ def demo(conn):
                                          "recipient_desk":"DESK-BANK","picks":[
                                              {"bin":pick["bin"],"units":pick["units"]} for pick in boxes["picks"]
                                          ]}, "operator")
+    donor_bench.register(conn, {
+        "machine": "MACHINE-17D", "station": "HILL-BENCH", "donor_slip": "DONOR-MACHINE-17D",
+        "maker_stamp": "Mesa-17", "stated_model": "Mending series 17", "drive": "treadle",
+    }, "operator")
+    donor_bench.measure(conn, {"machine": "MACHINE-17D", "gauge_ticket": "GAUGE-MACHINE-17D",
+                               "expected_revision": 0, **MEASURE}, "operator")
+    suspects = duplicate_merge.suspects(conn, {"station": "HILL-BENCH"}, "viewer")
+    fused = duplicate_merge.merge(conn, {"surviving": MACHINE, "retired": "MACHINE-17D",
+                                         "verify_note": "Same frame, stitch plate and motor at both desks"},
+                                  "operator")
     return {"recommended": picked, "active_guide": options["guide"], "measure_revision": options["measurement"],
-            "foreign_needle_rejected": hold, "bins": done["picks"], "receipt": done["handoff"]["signed_receipt"]}
+            "foreign_needle_rejected": hold, "bins": done["picks"], "receipt": done["handoff"]["signed_receipt"],
+            "suspected_duplicate": suspects["suspected"][0]["reasons"], "merge": fused["merge"]}

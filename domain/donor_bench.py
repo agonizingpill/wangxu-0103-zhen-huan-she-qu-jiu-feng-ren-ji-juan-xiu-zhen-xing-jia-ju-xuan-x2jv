@@ -29,6 +29,43 @@ def machine(conn, code):
     return row
 
 
+def merge_redirect(conn, code):
+    """Resolve a retired machine number to its final surviving record, if merged."""
+    current = code
+    seen = {code}
+    while True:
+        row = conn.execute("SELECT surviving FROM machine_merges WHERE merged=?", (current,)).fetchone()
+        if row is None:
+            return None if current == code else current
+        current = row["surviving"]
+        if current in seen:
+            return current
+        seen.add(current)
+
+
+def unmerged(conn, code):
+    row = machine(conn, code)
+    final = merge_redirect(conn, code)
+    if final is not None:
+        raise BusinessError(f"Machine number {code} was merged into {final}; work on the surviving record",
+                            code="merged_machine")
+    return row
+
+
+def lineage(conn, code):
+    """The record itself plus every surviving record it was merged into, oldest first."""
+    codes = [code]
+    while True:
+        row = conn.execute("SELECT surviving FROM machine_merges WHERE merged=?", (codes[-1],)).fetchone()
+        if row is None or row["surviving"] in codes:
+            return codes
+        codes.append(row["surviving"])
+
+
+def resting_status(conn, code):
+    return "ready" if observed(conn, code, needed=False) is not None else "intake"
+
+
 def register(conn, body, _role):
     data.shape(body, {"machine", "station", "donor_slip", "maker_stamp", "stated_model", "drive"})
     code = data.token(body["machine"], "machine")
@@ -61,7 +98,7 @@ FIELDS = {"needle_system", "min_shank", "max_shank", "max_projection", "foot_mou
 def measure(conn, body, role):
     data.shape(body, {"machine", "gauge_ticket", "expected_revision", *FIELDS})
     key = data.token(body["machine"], "machine")
-    unit = machine(conn, key)
+    unit = unmerged(conn, key)
     if unit["status"] not in {"intake", "ready"}:
         raise BusinessError("An assigned or transferred repair kit freezes machine measurements")
     recorded = observed(conn, key, needed=False)
@@ -89,8 +126,17 @@ def inspect(conn, body, _role):
     revisions = conn.execute(
         "SELECT * FROM measured_interfaces WHERE machine=? ORDER BY revision", (key,),
     ).fetchall()
+    handoffs = conn.execute(
+        "SELECT r.ref,r.kit,r.phase,h.signed_receipt,h.recipient_desk "
+        "FROM kit_reservations r LEFT JOIN repair_handoffs h ON h.reservation=r.ref "
+        "WHERE r.machine=? ORDER BY r.ref", (key,),
+    ).fetchall()
     return {"machine": dict(item), "measurements": [dict(row) for row in revisions],
-            "current_revision": revisions[-1]["revision"] if revisions else None}
+            "current_revision": revisions[-1]["revision"] if revisions else None,
+            "merged_into": merge_redirect(conn, key),
+            "absorbed": [row["merged"] for row in conn.execute(
+                "SELECT merged FROM machine_merges WHERE surviving=? ORDER BY merged", (key,))],
+            "reservations": [dict(row) for row in handoffs]}
 
 
 def bench_work(conn, body, _role):
@@ -106,4 +152,9 @@ def bench_work(conn, body, _role):
         "WHERE m.station=? AND (? IS NULL OR m.status=?) GROUP BY m.code ORDER BY m.code LIMIT ?",
         (site, status, status, cap),
     ).fetchall()
-    return {"station": dict(workstation(conn, site)), "machines": [dict(row) for row in records]}
+    machines = []
+    for row in records:
+        entry = dict(row)
+        entry["merged_into"] = merge_redirect(conn, row["code"])
+        machines.append(entry)
+    return {"station": dict(workstation(conn, site)), "machines": machines}

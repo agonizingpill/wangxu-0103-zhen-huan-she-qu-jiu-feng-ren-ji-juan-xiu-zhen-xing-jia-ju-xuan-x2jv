@@ -11,7 +11,7 @@ def bench(conn, body, role):
     chosen = data.token(body["kit"], "kit")
     profile = kit_ranking.get(conn, shortlist)
     kit_ranking.current_request(conn, profile)
-    if donor_bench.machine(conn, profile["machine"])["status"] != "ready":
+    if donor_bench.unmerged(conn, profile["machine"])["status"] != "ready":
         raise BusinessError("Confirm the actual presser and needle before acquiring stock")
     permitted = conn.execute("SELECT 1 FROM recommended_kits WHERE recommendation=? AND kit=?",
                              (shortlist, chosen)).fetchone()
@@ -41,7 +41,7 @@ def open_reservation(conn, body, role):
         raise BusinessError("Reserve from an independent, physically verified bench witness")
     profile = kit_ranking.get(conn, checked["recommendation"])
     kit_ranking.current_request(conn, profile)
-    unit = donor_bench.machine(conn, profile["machine"])
+    unit = donor_bench.unmerged(conn, profile["machine"])
     if unit["status"] != "ready":
         raise BusinessError("This donor machine already has a reserved or issued repair kit")
     set_row = compatibility.kit(conn, checked["kit"])
@@ -79,7 +79,9 @@ def cancel(conn, body, role):
         raise BusinessError("Only held stock can be returned to its original bins")
     part_store.restore(conn, key, role)
     conn.execute("UPDATE kit_reservations SET phase='released' WHERE ref=?", (key,))
-    conn.execute("UPDATE donated_machines SET status='ready' WHERE code=?", (row["machine"],))
+    for code in donor_bench.lineage(conn, row["machine"]):
+        conn.execute("UPDATE donated_machines SET status=? WHERE code=?",
+                     (donor_bench.resting_status(conn, code), code))
     conn.execute("INSERT INTO reservation_releases VALUES(?,?,?)", (key, note, role))
     return inspect(conn, {"reservation": key}, role)
 
@@ -116,5 +118,6 @@ def receive(conn, body, role):
         raise BusinessError("Witnessed bins and quantities do not match the reserved set")
     conn.execute("INSERT INTO repair_handoffs VALUES(?,?,?,?)", (key, receipt, desk, role))
     conn.execute("UPDATE kit_reservations SET phase='transferred' WHERE ref=?", (key,))
-    conn.execute("UPDATE donated_machines SET status='handed' WHERE code=?", (row["machine"],))
+    for code in donor_bench.lineage(conn, row["machine"]):
+        conn.execute("UPDATE donated_machines SET status='handed' WHERE code=?", (code,))
     return inspect(conn, {"reservation": key}, role)

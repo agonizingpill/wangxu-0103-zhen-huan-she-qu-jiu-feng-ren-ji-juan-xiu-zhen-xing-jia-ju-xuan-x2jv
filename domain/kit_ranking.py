@@ -132,7 +132,7 @@ def record(conn, body, _role):
         if earlier["search_fingerprint"] != checksum:
             raise BusinessError("Recommendation number already records another repair request")
         return json.loads(earlier["outcome"])
-    unit = donor_bench.machine(conn, request.machine)
+    unit = donor_bench.unmerged(conn, request.machine)
     if unit["status"] != "ready":
         raise BusinessError("Only a ready measured donor machine can request a kit")
     stamp = donor_bench.observed(conn, request.machine)

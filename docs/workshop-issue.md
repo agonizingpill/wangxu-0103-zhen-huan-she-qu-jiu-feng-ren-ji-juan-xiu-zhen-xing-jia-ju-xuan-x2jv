@@ -15,3 +15,11 @@ python3 -m app call machine-history --body '{"machine":"MACHINE-17"}'
 python3 -m app call inspect-guide --role operator --body '{"guide":"GUIDE-01"}'
 python3 -m app call stock-report --body '{"station":"BANK-BENCH","sku":"N-FLAT-2"}'
 ```
+
+## 重号合号
+
+同台捐机有时被两站各登一遍。`suspect-duplicates` 按铭牌、捐赠单与实测接口给每对机器打分并列出缘由：捐赠单相同 3 分、相似 2 分，铭牌相同 1 分、型号再同加 1 分，实测相容 2 分，满 3 分才推荐。铭牌一样也可能是两台——实测冲突（针型、压脚接口或柄径范围不合）的对子进 `dismissed` 并标注 `conflicting_measurements`，不能合号。
+
+维修员实机核实后用 `merge-machines`（仅 operator）合号，且只接受当前仍被推荐的疑似对。合号只留一份仍合规的预留：每个候选估算"退掉其余包的盒数加件数，再加上改取件站的固定工夫 2"，留总工夫最小的一份，其余预留的物料退回原盒并逐盒记审计。任一号已交过包时一份不留、全部退回，主号置为 `handed`，之后不再发包。
+
+合号在同一事务里完成退料与登记；带同一 Idempotency-Key 重试返回首次结果，丢了键对同一对旧号重试也只退一次料。合号后两站同时 `handoff-kit`，只有留下的那包能发出。旧号拒绝新测量、新推荐和新预留，但 `machine-history` 仍能查它的实测与原交接凭证；`merge-note` 查得到留了哪包、退料明细与理由。
